@@ -146,6 +146,8 @@ public class TransformerSRV implements ITransformerSRV {
 		}
 
 		DocumentReferenceHelper.setSecurityLabel(documentReference, newDocumentReference.getEventCode());
+		// status e' 1..1 in R4: mantiene quello esistente, lo valorizza solo se assente
+		DocumentReferenceHelper.ensureStatus(documentReference);
 
 		return jsonParser.encodeResourceToString(documentReference);
 	}
@@ -164,11 +166,11 @@ public class TransformerSRV implements ITransformerSRV {
 
         if (existing.isPresent()) {
             DocumentReference dr = existing.get();
-            DocumentReferenceHelper.createDocumentReference(dto, dr);
+            DocumentReferenceHelper.createFhirDocumentReference(dto, dr);
             return dr;
         } else {
             DocumentReference dr = new DocumentReference();
-            DocumentReferenceHelper.createDocumentReference(dto, dr);
+            DocumentReferenceHelper.createFhirDocumentReference(dto, dr);
 
             Bundle.BundleEntryComponent entry = bundle.addEntry();
             entry.setResource(dr);
@@ -198,19 +200,18 @@ public class TransformerSRV implements ITransformerSRV {
 		}
 
 		try {
-			// Trova Composition nel Bundle
-			Composition composition = bundle.getEntry().stream()
-					.map(Bundle.BundleEntryComponent::getResource)
-					.filter(resource -> resource != null &&
-							ResourceType.Composition == resource.getResourceType())
-					.map(resource -> (Composition) resource)
+			// Trova l'entry della Composition nel Bundle (serve il fullUrl)
+			Bundle.BundleEntryComponent compositionEntry = bundle.getEntry().stream()
+					.filter(entry -> entry.getResource() != null &&
+							ResourceType.Composition == entry.getResource().getResourceType())
 					.findFirst()
 					.orElse(null);
 
-			if (composition == null) {
+			if (compositionEntry == null) {
 				log.warn("Composition non trovata nel Bundle");
 				return;
 			}
+			Composition composition = (Composition) compositionEntry.getResource();
 
 //			// 1. Subject - crea NUOVA Reference con solo string
 //			if (composition.hasSubject() && !dr.hasSubject()) {
@@ -248,20 +249,18 @@ public class TransformerSRV implements ITransformerSRV {
 //				}
 //			}
 
-			// 5. Aggiungi riferimento alla Composition in context.related
-			if (composition.hasId()) {
-				String compositionId = composition.getIdElement().getIdPart();
-				if (!StringUtility.isNullOrEmpty(compositionId)) {
-					// Assicurati che context esista
-					if (!dr.hasContext()) {
-						dr.setContext(new DocumentReferenceContextComponent());
-					}
-
-					// Aggiungi riferimento alla Composition
-					String compositionRef = "Composition/" + compositionId;
-					dr.getContext().addRelated(new Reference(compositionRef));
-					log.debug("DocumentReference.context.related: {}", compositionRef);
+			// 5. Aggiungi riferimento alla Composition in context.related (senza duplicati)
+			String compositionRef = buildCompositionReference(compositionEntry);
+			if (!StringUtility.isNullOrEmpty(compositionRef)) {
+				if (!dr.hasContext()) {
+					dr.setContext(new DocumentReferenceContextComponent());
 				}
+				boolean alreadyRelated = dr.getContext().getRelated().stream()
+						.anyMatch(related -> compositionRef.equals(related.getReference()));
+				if (!alreadyRelated) {
+					dr.getContext().addRelated(new Reference(compositionRef));
+				}
+				log.debug("DocumentReference.context.related: {}", compositionRef);
 			}
 
 			log.info("DocumentReference arricchita - subject: {}, date: {}, authors: {}, custodian: {}, related: {}",
@@ -273,6 +272,22 @@ public class TransformerSRV implements ITransformerSRV {
 		} catch (Exception ex) {
 			log.error("Errore arricchimento DocumentReference: {}", ex.getMessage(), ex);
 		}
+	}
+
+	/**
+	 * Riferimento alla Composition risolvibile nel Bundle: il fullUrl dell'entry cosi' com'e'
+	 * (urn:uuid:... oppure https://.../Composition/id). Senza fullUrl ripiega sul riferimento relativo.
+	 */
+	private static String buildCompositionReference(Bundle.BundleEntryComponent compositionEntry) {
+		if (!StringUtility.isNullOrEmpty(compositionEntry.getFullUrl())) {
+			return compositionEntry.getFullUrl();
+		}
+		Composition composition = (Composition) compositionEntry.getResource();
+		if (!composition.hasIdElement() || StringUtility.isNullOrEmpty(composition.getIdElement().getIdPart())) {
+			return null;
+		}
+		String idPart = composition.getIdElement().getIdPart();
+		return idPart.startsWith("urn:") ? idPart : "Composition/" + idPart;
 	}
 
     @Override

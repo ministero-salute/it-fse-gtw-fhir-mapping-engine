@@ -29,6 +29,7 @@ import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Coding;
 import org.hl7.fhir.r4.model.DocumentReference;
 import org.hl7.fhir.r4.model.DocumentReference.DocumentReferenceContextComponent;
+import org.hl7.fhir.r4.model.Enumerations.DocumentReferenceStatus;
 import org.hl7.fhir.r4.model.Identifier;
 import org.hl7.fhir.r4.model.Period;
 
@@ -210,6 +211,48 @@ public class DocumentReferenceHelper {
 	 * @return
 	 */
 	public static DocumentReference createDocumentReference(final DocumentReferenceDTO documentReferenceDTO, final DocumentReference dr) {
+		return createDocumentReference(documentReferenceDTO, dr, true);
+	}
+
+	/**
+	 * Create/update the DocumentReference added to a FHIR bundle published as-is (FHIR flow).
+	 * Unlike the CDA flow it guarantees an R4-valid resource: status defaults to current when
+	 * missing and no placeholder identifier is added. "Document00" is the symbolic XDS entryUUID
+	 * (Affinity Domain 2.6.4, par. 2.2), assigned by the registry at indexing time, so it is not
+	 * a meaningful DocumentReference.identifier: the document is identified by masterIdentifier
+	 * (XDSDocumentEntry.uniqueId, par. 2.20).
+	 * @param documentReferenceDTO metadata
+	 * @param dr                   the DocumentReference to update
+	 * @return the updated DocumentReference
+	 */
+	public static DocumentReference createFhirDocumentReference(final DocumentReferenceDTO documentReferenceDTO, final DocumentReference dr) {
+		createDocumentReference(documentReferenceDTO, dr, false);
+		ensureStatus(dr);
+		removeEmptyIdentifiers(dr);
+		return dr;
+	}
+
+	/**
+	 * Sets status = current when missing (R4 cardinality 1..1); an existing status is kept.
+	 * @param dr the DocumentReference to update
+	 */
+	public static void ensureStatus(final DocumentReference dr) {
+		if (dr != null && !dr.hasStatus()) {
+			dr.setStatus(DocumentReferenceStatus.CURRENT);
+		}
+	}
+
+	/**
+	 * Removes identifiers carrying neither system nor value (e.g. the legacy {"id":"Document00"}).
+	 */
+	private static void removeEmptyIdentifiers(final DocumentReference dr) {
+		if (dr.hasIdentifier()) {
+			dr.getIdentifier().removeIf(id -> !id.hasSystem() && !id.hasValue());
+		}
+	}
+
+	private static DocumentReference createDocumentReference(final DocumentReferenceDTO documentReferenceDTO, final DocumentReference dr,
+			final boolean addLegacyEntryIdentifier) {
 		try {
 			ContextDTO contextDTO = ContextDTO.builder()
 					.facilityTypeCode(documentReferenceDTO.getFacilityTypeCode())
@@ -226,7 +269,10 @@ public class DocumentReferenceHelper {
 				documentReferenceDTO.getSize(), Constants.DocumentReference.BUNDLE_FHIR_LANGUAGE);
 			
 			addCategory(dr, documentReferenceDTO.getTipoDocumentoLivAlto());
-			addIdentifier(dr, Constants.DocumentReference.BUNDLE_FHIR_DOCUMENT_REFERENCE_ID);
+			if (addLegacyEntryIdentifier) {
+				// CDA flow: legacy behaviour kept unchanged
+				addIdentifier(dr, Constants.DocumentReference.BUNDLE_FHIR_DOCUMENT_REFERENCE_ID);
+			}
 			addCreationTime(dr, new Date());
 			addMasterIdentifier(dr, documentReferenceDTO.getIdentificativoDoc());
 			return dr;

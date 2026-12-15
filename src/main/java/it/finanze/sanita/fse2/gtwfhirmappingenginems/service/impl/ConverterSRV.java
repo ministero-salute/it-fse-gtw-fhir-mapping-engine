@@ -12,10 +12,15 @@ import org.hl7.fhir.r4.model.Bundle.HTTPVerb;
 import org.hl7.fhir.r4.model.Resource;
 import org.springframework.stereotype.Service;
 
+import lombok.extern.slf4j.Slf4j;
+
 import java.util.UUID;
 
+@Slf4j
 @Service
 public class ConverterSRV implements IConverterSRV {
+
+    private static final String URN_UUID_PREFIX = "urn:uuid:";
 
     private final FhirContext fhirContext;
 
@@ -87,6 +92,7 @@ public class ConverterSRV implements IConverterSRV {
             }
 
             txEntry.setFullUrl(fullUrl);
+            removeIdNotMatchingUrnFullUrl(resource, fullUrl);
 
             BundleEntryRequestComponent request = new BundleEntryRequestComponent();
             request.setMethod(HTTPVerb.POST);
@@ -95,5 +101,24 @@ public class ConverterSRV implements IConverterSRV {
         }
 
         return transactionBundle;
+    }
+
+    /**
+     * An entry with fullUrl urn:uuid:X must carry no id or id X: otherwise the resource is detached
+     * from the references pointing to its fullUrl. In a POST transaction the id is ignored anyway,
+     * so a mismatching one is removed.
+     */
+    private static void removeIdNotMatchingUrnFullUrl(Resource resource, String fullUrl) {
+        if (fullUrl == null || !fullUrl.startsWith(URN_UUID_PREFIX) || !resource.hasIdElement()) {
+            return;
+        }
+        String idValue = resource.getIdElement().getValue();
+        String idPart = resource.getIdElement().getIdPart();
+        boolean matches = fullUrl.equals(idValue) || fullUrl.equals(idPart)
+                || fullUrl.substring(URN_UUID_PREFIX.length()).equals(idPart);
+        if (!matches) {
+            log.warn("Removed id '{}' of {} not matching its fullUrl '{}'", idValue, resource.fhirType(), fullUrl);
+            resource.setIdElement(null);
+        }
     }
 }
