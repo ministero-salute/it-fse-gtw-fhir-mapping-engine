@@ -14,3 +14,4 @@ tmp/
 /.apt_generated_tests/
 .idea
 .DS_Store
+src/main/resources/application-dev.properties
