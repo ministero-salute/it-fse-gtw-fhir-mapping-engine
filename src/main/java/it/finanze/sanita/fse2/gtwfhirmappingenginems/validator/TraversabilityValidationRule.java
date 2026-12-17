@@ -11,6 +11,7 @@ import java.util.Objects;
 import org.hl7.fhir.instance.model.api.IBaseResource;
 import org.hl7.fhir.instance.model.api.IIdType;
 import org.hl7.fhir.r4.model.Bundle;
+import org.hl7.fhir.r4.model.ResourceType;
 import org.springframework.stereotype.Component;
 
 import ca.uhn.fhir.context.FhirContext;
@@ -35,13 +36,18 @@ public class TraversabilityValidationRule implements ValidationRule {
 
 	@Override
 	public List<ValidationIssueDTO> validate(ValidationContext context) {
-		return findNotTraversed(context.json()).stream()
-				.map(resource -> new ValidationIssueDTO("ERROR", "NOTFOUND", List.of(resource),
-						"Resource or reference is not reachable from the first DocumentReference"))
+		Traversal traversal = findNotTraversed(context.json());
+		String message = "Resource or reference is not reachable from the first " + traversal.rootType();
+		return traversal.notTraversed().stream()
+				.map(resource -> new ValidationIssueDTO("ERROR", "NOTFOUND", List.of(resource), message))
 				.toList();
 	}
 
-	private static List<String> findNotTraversed(String json) {
+	/** Outcome of a traversal: the root resource type and the unreached resources/references. */
+	private record Traversal(String rootType, List<String> notTraversed) {
+	}
+
+	private static Traversal findNotTraversed(String json) {
 		Bundle bundle = CONTEXT.newJsonParser().parseResource(Bundle.class, json);
 		List<IBaseResource> resources = BundleUtil.toListOfResources(CONTEXT, bundle).stream().distinct().toList();
 		List<Node> nodes = resources.stream().map(resource -> new Node(id(resource.getIdElement()))).toList();
@@ -61,11 +67,31 @@ public class TraversabilityValidationRule implements ValidationRule {
 
 		// ID-less resources cannot be graph nodes, but their outgoing edges remain reportable.
 		Graph graph = new Graph(nodes.stream().filter(node -> node.id != null).toList(), edges);
+
+		// Start from the first DocumentReference (gateway transaction bundles). FHIR document bundles
+		// published directly carry no DocumentReference: their root is the Composition (R4 3.3.1).
+		String rootType = ResourceType.DocumentReference.name();
 		Node start = graph.nodes.stream().filter(node -> node.id.contains("DocumentReference")).findFirst().orElse(null);
+		if (start == null && Bundle.BundleType.DOCUMENT == bundle.getType()) {
+			Node composition = firstCompositionNode(resources, nodes);
+			if (composition != null) {
+				rootType = ResourceType.Composition.name();
+				start = graph.nodes.stream().filter(node -> node.equals(composition)).findFirst().orElse(null);
+			}
+		}
 
 		traverse(start, null, graph);
 
-		return graph.notTraversed();
+		return new Traversal(rootType, graph.notTraversed());
+	}
+
+	private static Node firstCompositionNode(List<IBaseResource> resources, List<Node> nodes) {
+		for (int i = 0; i < resources.size(); i++) {
+			if (nodes.get(i).id != null && ResourceType.Composition.name().equals(resources.get(i).fhirType())) {
+				return nodes.get(i);
+			}
+		}
+		return null;
 	}
 
 	private static String id(IIdType id) {

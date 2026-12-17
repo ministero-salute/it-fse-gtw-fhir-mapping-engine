@@ -56,6 +56,10 @@ import org.apache.commons.lang3.tuple.Pair;
 @RestController
 public class TransformerCTL implements ITransformerCTL {
 
+	/** Validations executed by validateBundle when none is requested (FHIR Diretto: Italian IG + traversability). */
+	static final List<ValidationType> DEFAULT_BUNDLE_VALIDATIONS =
+			List.of(ValidationType.NORMATIVE_R4_IG, ValidationType.TRAVERSABILITY);
+
 	@Autowired
 	private ITransformerSRV service;
     @Autowired
@@ -198,6 +202,32 @@ public class TransformerCTL implements ITransformerCTL {
 		log.debug("Conversion of CDA completed");
 		return out;
 		
+	}
+
+	@Override
+	public TransformResDTO validateBundle(List<ValidationType> validations, String bundleJson) {
+
+		List<ValidationType> types = (validations == null || validations.isEmpty())
+				? DEFAULT_BUNDLE_VALIDATIONS
+				: validations;
+		log.debug("Starting FHIR Bundle validation; validations={}", types);
+
+		TransformResDTO out = new TransformResDTO();
+
+		if (bundleJson == null || bundleJson.isBlank()) {
+			log.error("Cannot validate Bundle: request body is missing");
+			out.setErrorMessage("Bundle JSON is missing");
+			return out;
+		}
+
+		try {
+			out.setValidationResponse(validateService.validate(bundleJson, types));
+			log.debug("FHIR Bundle validation completed; valid={}", out.getValidationResponse().isValid());
+		} catch (Throwable tr) {
+			log.error("FHIR Bundle validation failed", tr);
+			out.setErrorMessage(ExceptionMessageUtility.describe(tr));
+		}
+		return out;
 	}
 
 }

@@ -18,6 +18,12 @@ public enum ValidationType {
 	/** FHIR R4 core validation performed against normative R4 specifications. */
 	NORMATIVE_R4,
 
-	/** Verifies that Bundle resources are reachable by traversing references from DocumentReference. */
+	/** FHIR R4 validation against the Italian Implementation Guide profiles (it.core, lab-report). */
+	NORMATIVE_R4_IG,
+
+	/**
+	 * Verifies that Bundle resources are reachable by traversing references from the first DocumentReference
+	 * or, for document Bundles without one, from the Composition.
+	 */
 	TRAVERSABILITY
 }

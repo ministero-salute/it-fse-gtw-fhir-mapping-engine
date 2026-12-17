@@ -22,6 +22,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import it.finanze.sanita.fse2.gtwfhirmappingenginems.controller.impl.TransformerCTL;
 import it.finanze.sanita.fse2.gtwfhirmappingenginems.dto.*;
+import it.finanze.sanita.fse2.gtwfhirmappingenginems.enums.ValidationType;
 import it.finanze.sanita.fse2.gtwfhirmappingenginems.exception.BusinessException;
 import it.finanze.sanita.fse2.gtwfhirmappingenginems.service.*;
 
@@ -146,5 +147,59 @@ class TransformerControllerIsolationTest {
         assertNull(response.getJson());
         assertEquals("mapping failed", response.getErrorMessage());
         verifyNoInteractions(validator);
+    }
+
+    private static final String BUNDLE = "{\"resourceType\":\"Bundle\",\"type\":\"document\"}";
+
+    @Test void validateBundleWithoutValidationsRunsItalianIgAndTraversability() {
+        var expected = new FhirValidationDTO(List.of());
+        var defaults = List.of(ValidationType.NORMATIVE_R4_IG, ValidationType.TRAVERSABILITY);
+        when(validator.validate(BUNDLE, defaults)).thenReturn(expected);
+        var response = controller.validateBundle(null, BUNDLE);
+        assertSame(expected, response.getValidationResponse());
+        assertNull(response.getJson());
+        assertNull(response.getErrorMessage());
+        verify(validator).validate(BUNDLE, defaults);
+        verifyNoInteractions(service, converter, engines);
+    }
+
+    @Test void validateBundleForwardsRequestedValidations() {
+        var requested = List.of(ValidationType.TRAVERSABILITY);
+        when(validator.validate(BUNDLE, requested)).thenReturn(new FhirValidationDTO(List.of()));
+        assertNotNull(controller.validateBundle(requested, BUNDLE).getValidationResponse());
+        verify(validator).validate(BUNDLE, requested);
+    }
+
+    @Test void validateBundleMissingBodyDoesNotCallValidator() {
+        assertEquals("Bundle JSON is missing", controller.validateBundle(null, null).getErrorMessage());
+        assertEquals("Bundle JSON is missing", controller.validateBundle(null, "  ").getErrorMessage());
+        verifyNoInteractions(validator, service);
+    }
+
+    @Test void validateBundleFailureIsRepresentedInResponse() {
+        when(validator.validate("not json", List.of(ValidationType.NORMATIVE_R4_IG, ValidationType.TRAVERSABILITY)))
+                .thenThrow(new IllegalStateException("unparsable bundle"));
+        var response = controller.validateBundle(null, "not json");
+        assertNull(response.getValidationResponse());
+        assertEquals("unparsable bundle", response.getErrorMessage());
+    }
+
+    @Test void validateEndpointReturnsOnlyValidationResponse() throws Exception {
+        var result = new ValidationResultDTO(ValidationType.TRAVERSABILITY, List.of());
+        when(validator.validate(BUNDLE, List.of(ValidationType.TRAVERSABILITY)))
+                .thenReturn(new FhirValidationDTO(List.of(result)));
+
+        MockMvcBuilders.standaloneSetup(controller).build()
+                .perform(post("/v1/documents/validate")
+                        .param("validations", "TRAVERSABILITY")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(BUNDLE))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.validationResponse.results[0].type").value("TRAVERSABILITY"))
+                .andExpect(jsonPath("$.validationResponse.valid").value(true))
+                .andExpect(jsonPath("$.json").doesNotExist())
+                .andExpect(jsonPath("$.errorMessage").doesNotExist());
+
+        verifyNoInteractions(service, engines, converter);
     }
 }

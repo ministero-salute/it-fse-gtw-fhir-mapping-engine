@@ -28,7 +28,7 @@ import lombok.Setter;
 public class ValidationResultDTO {
 
 	@Schema(description = "Validation that produced this result.",
-			allowableValues = { "NORMATIVE_R4", "TRAVERSABILITY" }, example = "NORMATIVE_R4",
+			allowableValues = { "NORMATIVE_R4", "NORMATIVE_R4_IG", "TRAVERSABILITY" }, example = "NORMATIVE_R4",
 			requiredMode = Schema.RequiredMode.REQUIRED)
 	private ValidationType type;
 

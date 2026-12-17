@@ -54,4 +54,8 @@ public final class RouteUtility {
     
     public static final String API_TRANSFORM_UPDATE = "/" + API_TRANSFORM + "/update";
 
+    public static final String API_VALIDATE = "validate";
+    public static final String API_VALIDATE_BUNDLE = "/" + API_VALIDATE;
+    public static final String API_VALIDATE_BUNDLE_FULL = DOCUMENTS_MAPPER + API_VALIDATE_BUNDLE;
+
 }

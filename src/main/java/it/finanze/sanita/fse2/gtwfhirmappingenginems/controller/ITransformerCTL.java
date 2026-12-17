@@ -24,6 +24,7 @@ import static it.finanze.sanita.fse2.gtwfhirmappingenginems.utility.RouteUtility
 import static it.finanze.sanita.fse2.gtwfhirmappingenginems.utility.RouteUtility.API_TRANSFORM_UPDATE;
 import static it.finanze.sanita.fse2.gtwfhirmappingenginems.utility.RouteUtility.DOCUMENTS_MAPPER;
 import static it.finanze.sanita.fse2.gtwfhirmappingenginems.utility.RouteUtility.API_TRANSFORM_BY_OBJ_NO_ENGINE;
+import static it.finanze.sanita.fse2.gtwfhirmappingenginems.utility.RouteUtility.API_VALIDATE_BUNDLE;
 
 import java.io.IOException;
 import java.util.List;
@@ -76,7 +77,7 @@ public interface ITransformerCTL {
             @ApiResponse(responseCode = "400", description = "Bad Request", content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDTO.class))),
             @ApiResponse(responseCode = "500", description = "Internal Server Error", content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDTO.class))) })
     TransformResDTO convertCDAToBundle(
-            @Parameter(description = "Lista opzionale di tipi di validazione da eseguire sul bundle generato (NORMATIVE_R4, TRAVERSABILITY)", required = false) @RequestParam(name = "validations", required = false) List<ValidationType> validations,
+            @Parameter(description = "Lista opzionale di tipi di validazione da eseguire sul bundle generato (NORMATIVE_R4, NORMATIVE_R4_IG, TRAVERSABILITY)", required = false) @RequestParam(name = "validations", required = false) List<ValidationType> validations,
             @Parameter(description = "Best-effort report of removed resources in Composition.text; removes all OperationOutcome entries only after successful reporting", schema = @Schema(defaultValue = "false")) @RequestParam(name = "includeRemovalReport", defaultValue = "false") boolean includeRemovalReport,
             @RequestBody FhirResourceDTO fhirResourceDTO,
             HttpServletRequest request);
@@ -140,5 +141,19 @@ public interface ITransformerCTL {
 			@ApiResponse(responseCode = "400", description = "Bad Request", content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDTO.class))),
 			@ApiResponse(responseCode = "500", description = "Internal Server Error", content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDTO.class))) })
 	TransformResDTO convertCDAToBundleWithoutEngine(@RequestBody FhirResourceNoEngineDTO fhirResourceDTO,HttpServletRequest request);
+
+    @PostMapping(path = API_VALIDATE_BUNDLE, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "Validazione Bundle FHIR", description = """
+            Valida un Bundle FHIR in formato JSON, senza trasformazione da CDA.
+            Il body deve contenere il Bundle FHIR (resourceType = "Bundle").
+            Se il parametro validations non viene valorizzato, vengono eseguite NORMATIVE_R4_IG (profili della IG italiana) e TRAVERSABILITY.
+            """)
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Esito delle validazioni richieste", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = TransformResDTO.class))),
+            @ApiResponse(responseCode = "400", description = "Bad Request", content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDTO.class))),
+            @ApiResponse(responseCode = "500", description = "Internal Server Error", content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDTO.class))) })
+    TransformResDTO validateBundle(
+            @Parameter(description = "Lista opzionale di tipi di validazione da eseguire sul bundle (NORMATIVE_R4, NORMATIVE_R4_IG, TRAVERSABILITY). Se assente: NORMATIVE_R4_IG e TRAVERSABILITY.", required = false) @RequestParam(name = "validations", required = false) List<ValidationType> validations,
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "Bundle FHIR in formato JSON", required = true) @RequestBody(required = false) String bundleJson);
 
 }

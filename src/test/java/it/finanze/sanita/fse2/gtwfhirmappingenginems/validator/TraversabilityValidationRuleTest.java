@@ -12,6 +12,7 @@ import java.util.List;
 
 import org.bson.Document;
 import org.hl7.fhir.r4.model.Bundle;
+import org.hl7.fhir.r4.model.Composition;
 import org.hl7.fhir.r4.model.DocumentReference;
 import org.hl7.fhir.r4.model.Organization;
 import org.hl7.fhir.r4.model.Patient;
@@ -67,14 +68,60 @@ class TraversabilityValidationRuleTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = { "laboratory-report-bundle.json", "laboratory-report-with-removal-outcomes.json" })
-	void reportsLaboratoryGraphWithoutDocumentReferenceRoot(String fixture) throws IOException {
+	void documentBundleWithoutDocumentReferenceIsTraversedFromComposition(String fixture) throws IOException {
 		String json = readFixture(fixture);
 
-		List<String> notTraversed = traverse(json);
+		List<ValidationIssueDTO> issues = validate(json);
 
-		assertFalse(notTraversed.isEmpty());
-		assertTrue(notTraversed.stream().anyMatch(path -> path.endsWith("^Composition.subject")));
-		assertTrue(notTraversed.stream().anyMatch(path -> path.endsWith("^DiagnosticReport.subject")));
+		// The Composition is the root: its outgoing references are traversed.
+		assertTrue(issues.stream().map(issue -> issue.getPaths().get(0)).noneMatch(path -> path.endsWith("^Composition.subject")));
+		assertTrue(issues.stream().allMatch(issue ->
+				"Resource or reference is not reachable from the first Composition".equals(issue.getMessage())));
+	}
+
+	@Test
+	void documentBundleWithoutDocumentReferenceReportsResourcesNotReachableFromComposition() {
+		Composition composition = new Composition();
+		composition.setId("composition");
+		composition.setSubject(new Reference("Patient/patient"));
+		Bundle bundle = bundle(composition, patient("patient"), patient("orphan"));
+		bundle.setType(Bundle.BundleType.DOCUMENT);
+		String json = CONTEXT.newJsonParser().encodeResourceToString(bundle);
+
+		List<ValidationIssueDTO> issues = validate(json);
+
+		assertEquals(List.of("Patient/orphan"), issues.stream().map(issue -> issue.getPaths().get(0)).toList());
+		assertEquals("Resource or reference is not reachable from the first Composition", issues.get(0).getMessage());
+	}
+
+	@Test
+	void nonDocumentBundleWithoutDocumentReferenceKeepsDocumentReferenceRoot() {
+		Composition composition = new Composition();
+		composition.setId("composition");
+		composition.setSubject(new Reference("Patient/patient"));
+		Bundle bundle = bundle(composition, patient("patient"));
+
+		List<String> notTraversed = traverse(bundle);
+
+		assertEquals(List.of("Composition/composition^Patient/patient^Composition.subject"), notTraversed);
+	}
+
+	@Test
+	void documentReferenceRemainsRootInDocumentBundles() {
+		Composition composition = new Composition();
+		composition.setId("composition");
+		composition.setSubject(new Reference("Patient/patient"));
+		Bundle bundle = bundle(documentReference("doc"), composition, patient("patient"));
+		bundle.setType(Bundle.BundleType.DOCUMENT);
+
+		List<String> notTraversed = traverse(bundle);
+
+		assertEquals(List.of("Composition/composition^Patient/patient^Composition.subject"), notTraversed);
+	}
+
+	private List<ValidationIssueDTO> validate(String json) {
+		Bundle bundle = CONTEXT.newJsonParser().parseResource(Bundle.class, json);
+		return rule.validate(new ValidationContext(json, bundle));
 	}
 
 	@Test
