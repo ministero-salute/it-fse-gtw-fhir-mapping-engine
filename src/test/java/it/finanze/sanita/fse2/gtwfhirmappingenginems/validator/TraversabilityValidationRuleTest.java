@@ -67,13 +67,15 @@ class TraversabilityValidationRuleTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = { "laboratory-report-bundle.json", "laboratory-report-with-removal-outcomes.json" })
-	void reportsLaboratoryGraphWithoutDocumentReferenceRoot(String fixture) throws IOException {
+	void reportsLaboratoryGraphNotReachableFromComposition(String fixture) throws IOException {
+		// Document bundles are traversed from the Composition: its own references are reached, while the
+		// DiagnosticReport subtree (linked to the Composition only backwards) is reported
 		String json = readFixture(fixture);
 
 		List<String> notTraversed = traverse(json);
 
 		assertFalse(notTraversed.isEmpty());
-		assertTrue(notTraversed.stream().anyMatch(path -> path.endsWith("^Composition.subject")));
+		assertTrue(notTraversed.stream().noneMatch(path -> path.endsWith("^Composition.subject")));
 		assertTrue(notTraversed.stream().anyMatch(path -> path.endsWith("^DiagnosticReport.subject")));
 	}
 
@@ -234,6 +236,35 @@ class TraversabilityValidationRuleTest {
 		return bundle;
 	}
 
+	@Test
+	void documentBundleIsTraversedFromComposition() throws IOException {
+		// The official lab example has no DocumentReference: the root is the Composition (bdl-11)
+		String json = readFixture("laboratory-report-bundle.json");
+		Bundle bundle = CONTEXT.newJsonParser().parseResource(Bundle.class, json);
+		List<ValidationIssueDTO> issues = rule.validate(new ValidationContext(json, bundle));
+
+		assertFalse(issues.isEmpty());
+		// References made by the Composition itself are traversed
+		assertTrue(issues.stream().flatMap(issue -> issue.getPaths().stream()).noneMatch(path -> path.endsWith("^Composition.subject")));
+		// The DiagnosticReport points back to the Composition only, so its subtree is not reachable
+		assertTrue(issues.stream().flatMap(issue -> issue.getPaths().stream()).anyMatch(path -> path.endsWith("^DiagnosticReport.result")));
+		assertTrue(issues.stream().allMatch(issue -> "Resource or reference is not reachable from the Composition".equals(issue.getMessage())));
+	}
+
+	@Test
+	void fullyLinkedDocumentHasNoIssues() {
+		Bundle bundle = new Bundle().setType(Bundle.BundleType.DOCUMENT);
+		org.hl7.fhir.r4.model.Composition composition = new org.hl7.fhir.r4.model.Composition();
+		composition.setId("c1");
+		composition.setSubject(new Reference("Patient/p1"));
+		bundle.addEntry().setFullUrl("Composition/c1").setResource(composition);
+		org.hl7.fhir.r4.model.Patient patient = new org.hl7.fhir.r4.model.Patient();
+		patient.setId("p1");
+		bundle.addEntry().setFullUrl("Patient/p1").setResource(patient);
+
+		assertTrue(traverse(bundle).isEmpty());
+	}
+
 	private List<String> traverse(Bundle bundle) {
 		// Preserve versioned references in the input so normalization is tested by traversal.
 		String json = CONTEXT.newJsonParser().setStripVersionsFromReferences(false)
@@ -248,7 +279,9 @@ class TraversabilityValidationRuleTest {
 		for (ValidationIssueDTO issue : issues) {
 			assertEquals("ERROR", issue.getSeverity());
 			assertEquals("NOTFOUND", issue.getCode());
-			assertEquals("Resource or reference is not reachable from the first DocumentReference", issue.getMessage());
+			assertEquals(bundle.getType() == Bundle.BundleType.DOCUMENT
+					? "Resource or reference is not reachable from the Composition"
+					: "Resource or reference is not reachable from the first DocumentReference", issue.getMessage());
 			assertEquals(1, issue.getPaths().size());
 		}
 

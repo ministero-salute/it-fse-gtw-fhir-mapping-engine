@@ -61,6 +61,24 @@ class TransformerControllerIsolationTest {
         verifyNoInteractions(validator);
     }
 
+    @Test void validateBundleDefaultsToNormativeR4AndTraversability() {
+        FhirDocumentDTO dto = new FhirDocumentDTO(); dto.setBundleJson("{\"resourceType\":\"Bundle\"}");
+        FhirValidationDTO expected = new FhirValidationDTO(List.of());
+        when(validator.validate("{\"resourceType\":\"Bundle\"}", List.of(
+                it.finanze.sanita.fse2.gtwfhirmappingenginems.enums.ValidationType.NORMATIVE_R4,
+                it.finanze.sanita.fse2.gtwfhirmappingenginems.enums.ValidationType.TRAVERSABILITY))).thenReturn(expected);
+        assertSame(expected, controller.validateBundle(null, dto));
+    }
+
+    @Test void validateBundleUsesRequestedValidationsAndRejectsEmptyBundle() {
+        FhirDocumentDTO dto = new FhirDocumentDTO(); dto.setBundleJson("{}");
+        var only = List.of(it.finanze.sanita.fse2.gtwfhirmappingenginems.enums.ValidationType.TRAVERSABILITY);
+        controller.validateBundle(only, dto);
+        verify(validator).validate("{}", only);
+        assertThrows(BusinessException.class, () -> controller.validateBundle(null, new FhirDocumentDTO()));
+        assertThrows(BusinessException.class, () -> controller.validateBundle(null, null));
+    }
+
     @Test void multipartDecodesDeclaredCharset() throws Exception {
         String xml = "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><ClinicalDocument>città</ClinicalDocument>";
         var file = new MockMultipartFile("file", xml.getBytes(StandardCharsets.ISO_8859_1));

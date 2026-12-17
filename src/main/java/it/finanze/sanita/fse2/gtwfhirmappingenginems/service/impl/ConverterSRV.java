@@ -17,6 +17,9 @@ import java.util.UUID;
 @Service
 public class ConverterSRV implements IConverterSRV {
 
+    private static final String URN_UUID_PREFIX = "urn:uuid:";
+    private static final String URN_OID_PREFIX = "urn:oid:";
+
     private final FhirContext fhirContext;
 
     public ConverterSRV() {
@@ -87,6 +90,7 @@ public class ConverterSRV implements IConverterSRV {
             }
 
             txEntry.setFullUrl(fullUrl);
+            restoreLogicalId(resource, fullUrl);
 
             BundleEntryRequestComponent request = new BundleEntryRequestComponent();
             request.setMethod(HTTPVerb.POST);
@@ -95,5 +99,27 @@ public class ConverterSRV implements IConverterSRV {
         }
 
         return transactionBundle;
+    }
+
+    /**
+     * When parsing a Bundle, HAPI overrides each resource id with the entry fullUrl. For
+     * urn:uuid / urn:oid fullUrls the id becomes the whole URN, which the encoder then drops
+     * because it is not a valid logical id: the transaction would lose every resource id.
+     * Restore the logical id (the URN suffix) so that it survives serialization.
+     */
+    private static void restoreLogicalId(Resource resource, String fullUrl) {
+        String logicalId = null;
+        if (fullUrl.startsWith(URN_UUID_PREFIX)) {
+            logicalId = fullUrl.substring(URN_UUID_PREFIX.length());
+        } else if (fullUrl.startsWith(URN_OID_PREFIX)) {
+            logicalId = fullUrl.substring(URN_OID_PREFIX.length());
+        }
+        if (logicalId == null || logicalId.isEmpty()) {
+            return;
+        }
+        String currentId = resource.getIdElement().getValue();
+        if (currentId == null || currentId.isEmpty() || currentId.equals(fullUrl)) {
+            resource.setId(logicalId);
+        }
     }
 }

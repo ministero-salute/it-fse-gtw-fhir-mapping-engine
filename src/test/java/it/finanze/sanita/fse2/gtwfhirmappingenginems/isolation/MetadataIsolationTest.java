@@ -65,5 +65,23 @@ class MetadataIsolationTest {
         var updated = service.addDocumentReferenceToBundle(output.toJson(), metadata());
         Bundle second = context.newJsonParser().parseResource(Bundle.class, updated.toJson());
         assertEquals(1, second.getEntry().stream().filter(e -> e.getResource() instanceof DocumentReference).count());
+        DocumentReference again = (DocumentReference) second.getEntry().stream()
+                .filter(e -> e.getResource() instanceof DocumentReference).findFirst().orElseThrow().getResource();
+        assertEquals(1, again.getContext().getRelated().size());
+    }
+
+    @Test void documentReferenceOfFhirDocumentResolvesInsideBundle() throws Exception {
+        String input = new String(getClass().getResourceAsStream("/bundles/laboratory-report-bundle.json").readAllBytes());
+        Bundle result = context.newJsonParser().parseResource(Bundle.class,
+                service.addDocumentReferenceToBundle(input, metadata()).toJson());
+        DocumentReference reference = result.getEntry().stream().map(Bundle.BundleEntryComponent::getResource)
+                .filter(DocumentReference.class::isInstance).map(DocumentReference.class::cast).findFirst().orElseThrow();
+        var fullUrls = result.getEntry().stream().map(Bundle.BundleEntryComponent::getFullUrl).toList();
+
+        assertEquals(Enumerations.DocumentReferenceStatus.CURRENT, reference.getStatus());
+        assertEquals("urn:uuid:8472931c-fbd0-437b-9ed1-4f66472c78b5", reference.getSubject().getReference());
+        assertTrue(fullUrls.contains(reference.getSubject().getReference()));
+        assertEquals("urn:uuid:2ae95a5c-9094-41a3-a437-ce6d34c55a54", reference.getContext().getRelatedFirstRep().getReference());
+        assertTrue(fullUrls.contains(reference.getContext().getRelatedFirstRep().getReference()));
     }
 }

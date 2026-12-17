@@ -200,4 +200,16 @@ public class TransformerCTL implements ITransformerCTL {
 		
 	}
 
+
+	@Override
+	public FhirValidationDTO validateBundle(List<ValidationType> validations, FhirDocumentDTO fhirDocumentDTO) {
+		if (fhirDocumentDTO == null || fhirDocumentDTO.getBundleJson() == null || fhirDocumentDTO.getBundleJson().isBlank()) {
+			throw new BusinessException("bundleJson must not be null or empty");
+		}
+		List<ValidationType> types = (validations == null || validations.isEmpty())
+				? List.of(ValidationType.NORMATIVE_R4, ValidationType.TRAVERSABILITY)
+				: validations;
+		log.debug("Starting FHIR bundle validation: {}", types);
+		return validateService.validate(fhirDocumentDTO.getBundleJson(), types);
+	}
 }

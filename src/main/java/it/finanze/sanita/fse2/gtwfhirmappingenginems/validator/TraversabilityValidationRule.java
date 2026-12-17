@@ -35,14 +35,28 @@ public class TraversabilityValidationRule implements ValidationRule {
 
 	@Override
 	public List<ValidationIssueDTO> validate(ValidationContext context) {
-		return findNotTraversed(context.json()).stream()
-				.map(resource -> new ValidationIssueDTO("ERROR", "NOTFOUND", List.of(resource),
-						"Resource or reference is not reachable from the first DocumentReference"))
+		Bundle bundle = CONTEXT.newJsonParser().parseResource(Bundle.class, context.json());
+		String rootType = rootType(bundle);
+		String message = "Composition".equals(rootType)
+				? "Resource or reference is not reachable from the Composition"
+				: "Resource or reference is not reachable from the first DocumentReference";
+		return findNotTraversed(bundle, rootType).stream()
+				.map(resource -> new ValidationIssueDTO("ERROR", "NOTFOUND", List.of(resource), message))
 				.toList();
 	}
 
-	private static List<String> findNotTraversed(String json) {
-		Bundle bundle = CONTEXT.newJsonParser().parseResource(Bundle.class, json);
+	/**
+	 * Traversal root type. A FHIR document (Bundle.type = document) containing a Composition is traversed
+	 * from it, as its first entry required by bdl-11. Any other bundle (e.g. the transaction built by the
+	 * gateway, or a document without Composition) is traversed from its first DocumentReference.
+	 */
+	private static String rootType(Bundle bundle) {
+		boolean hasComposition = bundle.getEntry().stream()
+				.anyMatch(entry -> entry.getResource() != null && "Composition".equals(entry.getResource().fhirType()));
+		return bundle.getType() == Bundle.BundleType.DOCUMENT && hasComposition ? "Composition" : "DocumentReference";
+	}
+
+	private static List<String> findNotTraversed(Bundle bundle, String rootType) {
 		List<IBaseResource> resources = BundleUtil.toListOfResources(CONTEXT, bundle).stream().distinct().toList();
 		List<Node> nodes = resources.stream().map(resource -> new Node(id(resource.getIdElement()))).toList();
 
@@ -61,11 +75,21 @@ public class TraversabilityValidationRule implements ValidationRule {
 
 		// ID-less resources cannot be graph nodes, but their outgoing edges remain reportable.
 		Graph graph = new Graph(nodes.stream().filter(node -> node.id != null).toList(), edges);
-		Node start = graph.nodes.stream().filter(node -> node.id.contains("DocumentReference")).findFirst().orElse(null);
+		Node start = startNode(rootType, resources, nodes, graph);
 
 		traverse(start, null, graph);
 
 		return graph.notTraversed();
+	}
+
+	private static Node startNode(String rootType, List<IBaseResource> resources, List<Node> nodes, Graph graph) {
+		for (int i = 0; i < resources.size(); i++) {
+			if (rootType.equals(resources.get(i).fhirType()) && nodes.get(i).id != null) {
+				return nodes.get(i);
+			}
+		}
+		// Fallback on the id, kept for bundles whose ids carry the resource type
+		return graph.nodes.stream().filter(node -> node.id.contains(rootType)).findFirst().orElse(null);
 	}
 
 	private static String id(IIdType id) {

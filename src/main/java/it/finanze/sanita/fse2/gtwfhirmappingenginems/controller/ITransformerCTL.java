@@ -50,6 +50,7 @@ import it.finanze.sanita.fse2.gtwfhirmappingenginems.dto.DocumentReferenceDTO;
 import it.finanze.sanita.fse2.gtwfhirmappingenginems.dto.FhirDocumentDTO;
 import it.finanze.sanita.fse2.gtwfhirmappingenginems.dto.FhirResourceDTO;
 import it.finanze.sanita.fse2.gtwfhirmappingenginems.dto.FhirResourceNoEngineDTO;
+import it.finanze.sanita.fse2.gtwfhirmappingenginems.dto.FhirValidationDTO;
 import it.finanze.sanita.fse2.gtwfhirmappingenginems.dto.TransformResDTO;
 import it.finanze.sanita.fse2.gtwfhirmappingenginems.dto.UpdateDocumentReferenceRequestDTO;
 import it.finanze.sanita.fse2.gtwfhirmappingenginems.dto.error.base.ErrorResponseDTO;
@@ -141,4 +142,19 @@ public interface ITransformerCTL {
 			@ApiResponse(responseCode = "500", description = "Internal Server Error", content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDTO.class))) })
 	TransformResDTO convertCDAToBundleWithoutEngine(@RequestBody FhirResourceNoEngineDTO fhirResourceDTO,HttpServletRequest request);
 
+
+    @Operation(summary = "Validazione bundle FHIR R4", description = """
+            Esegue le sole validazioni richieste (default NORMATIVE_R4 e TRAVERSABILITY) su un Bundle FHIR, senza
+            trasformazione. Usato dal gateway per i bundle FHIR diretti che non dichiarano un profilo IG gestito.
+            Per un Bundle di tipo document la traversabilità parte dalla Composition.
+            """)
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Esito delle validazioni", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = FhirValidationDTO.class))),
+            @ApiResponse(responseCode = "400", description = "Bundle non valido", content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDTO.class))),
+            @ApiResponse(responseCode = "500", description = "Internal Server Error", content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ErrorResponseDTO.class)))
+    })
+    @PostMapping(path = "validate", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    FhirValidationDTO validateBundle(
+            @Parameter(description = "Validazioni da eseguire") @RequestParam(name = "validations", required = false) List<ValidationType> validations,
+            @RequestBody FhirDocumentDTO fhirDocumentDTO);
 }

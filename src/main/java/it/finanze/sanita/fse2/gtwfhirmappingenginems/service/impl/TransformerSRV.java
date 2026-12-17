@@ -27,6 +27,7 @@ import org.hl7.fhir.r4.model.Coding;
 import org.hl7.fhir.r4.model.Composition;
 import org.hl7.fhir.r4.model.DocumentReference;
 import org.hl7.fhir.r4.model.DocumentReference.DocumentReferenceContextComponent;
+import org.hl7.fhir.r4.model.Enumerations.DocumentReferenceStatus;
 import org.hl7.fhir.r4.model.Period;
 import org.hl7.fhir.r4.model.Reference;
 import org.hl7.fhir.r4.model.ResourceType;
@@ -199,17 +200,22 @@ public class TransformerSRV implements ITransformerSRV {
 
 		try {
 			// Trova Composition nel Bundle
-			Composition composition = bundle.getEntry().stream()
-					.map(Bundle.BundleEntryComponent::getResource)
-					.filter(resource -> resource != null &&
-							ResourceType.Composition == resource.getResourceType())
-					.map(resource -> (Composition) resource)
+			Bundle.BundleEntryComponent compositionEntry = bundle.getEntry().stream()
+					.filter(entry -> entry.getResource() != null &&
+							ResourceType.Composition == entry.getResource().getResourceType())
 					.findFirst()
 					.orElse(null);
 
-			if (composition == null) {
+			if (compositionEntry == null) {
 				log.warn("Composition non trovata nel Bundle");
 				return;
+			}
+
+			Composition composition = (Composition) compositionEntry.getResource();
+
+			// DocumentReference.status is 1..1 in R4: a newly created document is current
+			if (!dr.hasStatus()) {
+				dr.setStatus(DocumentReferenceStatus.CURRENT);
 			}
 
 //			// 1. Subject - crea NUOVA Reference con solo string
@@ -249,19 +255,19 @@ public class TransformerSRV implements ITransformerSRV {
 //			}
 
 			// 5. Aggiungi riferimento alla Composition in context.related
-			if (composition.hasId()) {
-				String compositionId = composition.getIdElement().getIdPart();
-				if (!StringUtility.isNullOrEmpty(compositionId)) {
-					// Assicurati che context esista
-					if (!dr.hasContext()) {
-						dr.setContext(new DocumentReferenceContextComponent());
-					}
-
-					// Aggiungi riferimento alla Composition
-					String compositionRef = "Composition/" + compositionId;
-					dr.getContext().addRelated(new Reference(compositionRef));
-					log.debug("DocumentReference.context.related: {}", compositionRef);
+			String compositionRef = buildCompositionReference(compositionEntry);
+			if (!StringUtility.isNullOrEmpty(compositionRef)) {
+				// Assicurati che context esista
+				if (!dr.hasContext()) {
+					dr.setContext(new DocumentReferenceContextComponent());
 				}
+
+				boolean alreadyRelated = dr.getContext().getRelated().stream()
+						.anyMatch(related -> compositionRef.equals(related.getReference()));
+				if (!alreadyRelated) {
+					dr.getContext().addRelated(new Reference(compositionRef));
+				}
+				log.debug("DocumentReference.context.related: {}", compositionRef);
 			}
 
 			log.info("DocumentReference arricchita - subject: {}, date: {}, authors: {}, custodian: {}, related: {}",
@@ -273,6 +279,25 @@ public class TransformerSRV implements ITransformerSRV {
 		} catch (Exception ex) {
 			log.error("Errore arricchimento DocumentReference: {}", ex.getMessage(), ex);
 		}
+	}
+
+	/**
+	 * Builds the reference to the Composition so that it resolves inside the Bundle.
+	 * The entry fullUrl is preferred: with urn:uuid fullUrls HAPI replaces the resource id
+	 * with the whole fullUrl, so "Composition/" + idPart would yield "Composition/urn:uuid:...",
+	 * which matches no entry. Falls back to the relative reference when fullUrl is missing.
+	 */
+	private static String buildCompositionReference(Bundle.BundleEntryComponent compositionEntry) {
+		String fullUrl = compositionEntry.getFullUrl();
+		if (!StringUtility.isNullOrEmpty(fullUrl)) {
+			return fullUrl;
+		}
+		Composition composition = (Composition) compositionEntry.getResource();
+		if (!composition.hasId()) {
+			return null;
+		}
+		String compositionId = composition.getIdElement().getIdPart();
+		return StringUtility.isNullOrEmpty(compositionId) ? null : "Composition/" + compositionId;
 	}
 
     @Override

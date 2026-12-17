@@ -55,4 +55,26 @@ class ConverterIsolationTest {
             assertEquals(entry.get("resource", Document.class).getString("resourceType"), entry.get("request", Document.class).getString("url"));
         }
     }
+
+    @Test void keepsLogicalIdsOfUrnFullUrls() throws Exception {
+        String json = new String(getClass().getResourceAsStream("/bundles/laboratory-report-bundle.json").readAllBytes());
+        Document result = converter.convertDocumentToTransactionJson(json);
+        for (Document entry : result.getList("entry", Document.class)) {
+            String fullUrl = entry.getString("fullUrl");
+            String id = entry.get("resource", Document.class).getString("id");
+            assertNotNull(id, "resource id lost for " + fullUrl);
+            assertEquals(fullUrl.substring("urn:uuid:".length()), id);
+        }
+    }
+
+    @Test void keepsIdsOfNonUrnFullUrls() {
+        String json = """
+            {"resourceType":"Bundle","type":"document","entry":[
+              {"fullUrl":"https://example/Patient/p1","resource":{"resourceType":"Patient","id":"p1"}},
+              {"fullUrl":"urn:oid:1.2.3","resource":{"resourceType":"Organization"}}]}
+            """;
+        var entries = converter.convertDocumentToTransactionJson(json).getList("entry", Document.class);
+        assertEquals("p1", entries.get(0).get("resource", Document.class).getString("id"));
+        assertEquals("1.2.3", entries.get(1).get("resource", Document.class).getString("id"));
+    }
 }
